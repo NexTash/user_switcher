@@ -32,10 +32,10 @@ user_switcher.patch_menu = function () {
 	if (Dropdown && !Dropdown.__user_switcher) {
 		frappe.ui.Dropdown = class extends Dropdown {
 			constructor(opts = {}) {
-				const groups = opts.options || [];
-				const is_user_menu = groups.some((g) => (g.options || []).some((o) => o.name === "logout"));
-				if (is_user_menu && !groups.some((g) => (g.options || []).some((o) => o.name === "user-switcher"))) {
-					groups[0]?.options?.push(user_switcher.menu_option());
+				try {
+					user_switcher.add_to_user_menu(opts?.options);
+				} catch (e) {
+					console.error("User Switcher: could not add the menu row", e); // never break a menu
 				}
 				super(opts);
 			}
@@ -44,6 +44,15 @@ user_switcher.patch_menu = function () {
 		return true;
 	}
 	return false;
+};
+
+// Options may also be a function (menus built on open); only the user menu's plain list of groups is touched.
+user_switcher.add_to_user_menu = function (groups) {
+	if (!Array.isArray(groups)) return;
+	const names = (g) => (Array.isArray(g?.options) ? g.options.map((o) => o?.name) : []);
+	if (!groups.some((g) => names(g).includes("logout"))) return;
+	if (groups.some((g) => names(g).includes("user-switcher"))) return;
+	if (Array.isArray(groups[0]?.options)) groups[0].options.push(user_switcher.menu_option());
 };
 
 // patched before the desk built its sidebar: the menu row is there
