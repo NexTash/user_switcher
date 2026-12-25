@@ -58,8 +58,18 @@ class TestUserSwitcher(IntegrationTestCase):
 		self.assertIn(CLERK, names)
 		self.assertNotIn(BOSS, names)
 		self.assertNotIn("Administrator", names)
-		frappe.set_user(CLERK)
+		frappe.set_user(BOSS)
 		self.assertTrue(switcher.can_switch())
+		with self.assertRaises(frappe.PermissionError):
+			switcher.switch_to("Administrator")
+
+	def test_listed_desk_user_never_starts_a_switch(self):
+		"""A listed role decides who can be reached, not who may switch: an employee cannot become HR."""
+		self.configure(1, [ROLE])
+		frappe.set_user(CLERK)
+		self.assertFalse(switcher.can_switch())
+		with self.assertRaises(frappe.PermissionError):
+			switcher.get_switchable_users()
 		with self.assertRaises(frappe.PermissionError):
 			switcher.switch_to(BOSS)
 
@@ -69,14 +79,10 @@ class TestUserSwitcher(IntegrationTestCase):
 		with self.assertRaises(frappe.ValidationError):
 			self.configure(1, [])
 
-	def test_portal_users_only_for_system_managers(self):
+	def test_portal_users_listed(self):
 		self.configure(1, [ROLE, PORTAL_ROLE])
 		self.assertEqual(frappe.db.get_value("User", PORTAL, "user_type"), "Website User")
-		self.assertIn(PORTAL, {u["name"] for u in switcher.switchable_users(BOSS)})
-		self.assertNotIn(PORTAL, {u["name"] for u in switcher.switchable_users(CLERK)})
-		frappe.set_user(CLERK)
-		with self.assertRaises(frappe.PermissionError):
-			switcher.switch_to(PORTAL)
+		self.assertIn(PORTAL, {u["name"] for u in switcher.switchable_users()})
 
 	def test_portal_user_never_starts_a_switch(self):
 		self.configure(1, [ROLE, PORTAL_ROLE])
@@ -100,6 +106,6 @@ class TestUserSwitcher(IntegrationTestCase):
 
 	def test_switch_back_needs_a_switch(self):
 		self.configure(1, [ROLE])
-		frappe.set_user(CLERK)
+		frappe.set_user(BOSS)
 		with self.assertRaises(frappe.ValidationError):
 			switcher.switch_back()

@@ -5,11 +5,10 @@
 Off until User Switcher Settings is enabled. Only listed users can be reached: enabled users holding a role picked in the
 settings and no administrative role. Desk users and portal (website) users can both be listed.
 
-Who decides is the person who started switching in this browser session (the origin), not whoever is signed in now:
-- a System Manager may switch to any listed user, desk or portal;
-- a listed desk user may switch to other listed desk users (demo and test accounts), never to a portal user;
-- a portal user never starts a switch.
-While switched, "Switch back" returns to the origin, a System Manager too, and only from the session that started it.
+Only a System Manager (or Administrator) can switch: the settings' roles decide who can be switched *to*, never who may
+switch. Who decides is the person who started switching in this browser session (the origin), not whoever is signed in
+now, so a System Manager viewing as a listed user can switch on or back; the listed user on their own never sees it.
+While switched, "Switch back" returns to the origin, and only from the session that started it.
 """
 
 import frappe
@@ -49,19 +48,16 @@ def is_admin(user: str) -> bool:
 	return user == "Administrator" or "System Manager" in frappe.get_roles(user)
 
 
-def switchable_users(for_user: str | None = None) -> list[dict]:
-	"""Enabled users holding a listed role and no administrative role, by name.
-
-	With `for_user`, only those that user may reach: portal users only for a System Manager."""
+def switchable_users() -> list[dict]:
+	"""Enabled users, desk or portal, holding a listed role and no administrative role, by name."""
 	roles = listed_roles()
 	if not roles:
 		return []
-	user_types = list(USER_TYPES) if for_user is None or is_admin(for_user) else ["System User"]
 	held = {}
 	for row in frappe.get_all("Has Role", filters={"parenttype": "User", "role": ("in", roles + list(ADMIN_ROLES))}, fields=["parent", "role"]):
 		held.setdefault(row.parent, set()).add(row.role)
 	candidates = [u for u, r in held.items() if r & set(roles) and not r & set(ADMIN_ROLES) and u not in ("Administrator", "Guest")]
-	users = frappe.get_all("User", filters={"name": ("in", candidates or [""]), "enabled": 1, "user_type": ("in", user_types)},
+	users = frappe.get_all("User", filters={"name": ("in", candidates or [""]), "enabled": 1, "user_type": ("in", USER_TYPES)},
 		fields=["name", "full_name", "user_type"], order_by="full_name asc")
 	return [
 		{"name": u.name, "full_name": u.full_name or u.name, "portal": u.user_type == "Website User", "roles": [r for r in roles if r in held[u.name]]}
@@ -72,11 +68,7 @@ def switchable_users(for_user: str | None = None) -> list[dict]:
 def can_switch() -> bool:
 	"""May the person at the keyboard open Switch User?"""
 	user = real_user()
-	if user == "Guest" or not listed_roles():
-		return False
-	if is_admin(user):
-		return True
-	return frappe.get_cached_value("User", user, "user_type") == "System User" and user in {u["name"] for u in switchable_users(user)}
+	return user != "Guest" and bool(listed_roles()) and is_admin(user)
 
 
 def state() -> dict:
@@ -112,7 +104,7 @@ def get_state() -> dict:
 @frappe.whitelist()
 def get_switchable_users() -> dict:
 	_check()
-	return {"current": frappe.session.user, "origin": get_origin(), "users": switchable_users(real_user())}
+	return {"current": frappe.session.user, "origin": get_origin(), "users": switchable_users()}
 
 
 def _login(user: str, origin: str | None) -> str:
@@ -133,7 +125,7 @@ def switch_to(user: str) -> dict:
 	origin = real_user()
 	if user == origin:
 		return switch_back()
-	if user not in {u["name"] for u in switchable_users(origin)}:
+	if user not in {u["name"] for u in switchable_users()}:
 		frappe.throw(_("You cannot switch to {0}.").format(frappe.bold(user)), frappe.PermissionError)
 	return {"redirect": _login(user, origin)}
 
